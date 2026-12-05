@@ -1,0 +1,22 @@
+# Changelog
+
+This project follows [semantic versioning](https://semver.org). While the
+major version is 0, a breaking change bumps the minor version.
+
+## 0.1.0 — 2026-12-05
+
+First release. Implements mobile protocol 1.
+
+- `VoiceMintSession` (`start`, `stop`, `mute`, `sendText`) with events as
+  main-queue closures, a `VoiceMintSessionDelegate` and an `AsyncStream`
+  (`events()`, `run()`).
+- Live-session tokens only (`vm_lst_…`, sent as a WebSocket subprotocol);
+  secret keys are refused.
+- Audio: `AVAudioSession` `.playAndRecord` / `.voiceChat`, `AVAudioEngine`
+  voice processing (echo cancellation), capture converted to 16 kHz PCM16 in
+  100 ms frames, 24 kHz playback on an `AVAudioPlayerNode`, barge-in flush.
+- Audio session interruptions (incoming call) end the session
+  (`audioInterrupted`).
+- `VoiceMintCore`: the platform-independent protocol, state machine and PCM
+  helpers, tested on Linux and macOS against the shared protocol test vectors.
+- Swift Package and CocoaPods (`VoiceMint`, `VoiceMintCore`). Foreground only.

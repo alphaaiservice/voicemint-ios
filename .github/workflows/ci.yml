@@ -1,0 +1,35 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  linux-core:
+    # The platform-independent core and the session wrapper with fakes.
+    runs-on: ubuntu-latest
+    container: swift:5.10-jammy
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: swift build
+      - run: swift test
+
+  macos:
+    # The full package, including URLSession + AVFoundation (iOS-only code is
+    # compiled by the xcodebuild step for an iOS simulator destination).
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - run: swift test
+      - name: Build for iOS
+        run: xcodebuild build -scheme VoiceMint -destination 'generic/platform=iOS Simulator' -skipPackagePluginValidation | tail -n 20
+      - name: Lint podspecs
+        run: |
+          pod lib lint VoiceMintCore.podspec --allow-warnings
+          pod lib lint VoiceMint.podspec --allow-warnings --include-podspecs=VoiceMintCore.podspec
