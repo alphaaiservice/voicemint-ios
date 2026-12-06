@@ -11,6 +11,8 @@ Pod::Spec.new do |s|
   s.source           = { :git => 'https://github.com/alphaaiservice/voicemint-ios.git', :tag => "v#{s.version}" }
   s.ios.deployment_target = '15.0'
   s.osx.deployment_target = '12.0'
-  s.swift_versions   = ['5.9', '5.10', '6.0']
+  # Swift 5 language mode, as for SwiftPM (swift-tools-version 5.9); in Swift 6
+  # mode the strict-concurrency diagnostics in VoiceMint are errors.
+  s.swift_versions   = ['5.9', '5.10']
   s.source_files     = 'Sources/VoiceMintCore/**/*.swift'
 end
