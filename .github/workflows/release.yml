@@ -1,0 +1,179 @@
+name: Release
+
+# On a tag v<version> (see RELEASING.md):
+#   - SwiftPM needs nothing but the tag; the workflow checks that the package
+#     describes itself at the tag and that SwiftPM resolves vX.Y.Z as X.Y.Z;
+#   - CocoaPods: pod trunk push VoiceMintCore.podspec, then VoiceMint.podspec
+#     (secret COCOAPODS_TRUNK_TOKEN, environment cocoapods);
+#   - the GitHub Release, with the CHANGELOG.md section as notes.
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Build and check only. Publishing also needs the run to be on a tag (Use workflow from: Tags)."
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    name: Version and changelog
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.gate.outputs.version }}
+      tag: ${{ steps.gate.outputs.tag }}
+      publish: ${{ steps.gate.outputs.publish }}
+      prerelease: ${{ steps.gate.outputs.prerelease }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check the version, the tag and CHANGELOG.md
+        id: gate
+        env:
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          podspec_version() { sed -n "s/^ *s\.version *= *'\(.*\)'$/\1/p" "$1"; }
+          version="$(podspec_version VoiceMint.podspec)"
+          fail=0
+          check() { # check <what> <value>
+            if [ "$2" != "$version" ]; then
+              echo "::error::$1 is '$2' but VoiceMint.podspec says $version"
+              fail=1
+            fi
+          }
+          check "VoiceMintCore.podspec version" "$(podspec_version VoiceMintCore.podspec)"
+          check "VoiceMintSession.version" \
+            "$(sed -n 's/^ *public static let version = "\(.*\)"$/\1/p' Sources/VoiceMint/VoiceMintSession.swift)"
+          for spec in VoiceMint.podspec VoiceMintCore.podspec; do
+            if ! grep -q ':tag => "v#{s.version}"' "$spec"; then
+              echo "::error::$spec must fetch the source at the tag v#{s.version}"
+              fail=1
+            fi
+          done
+          if [ "$fail" != 0 ]; then exit 1; fi
+          bash .github/scripts/release-verify.sh "$version"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-notes
+          path: release-notes.md
+
+  ci:
+    name: CI
+    needs: verify
+    uses: ./.github/workflows/ci.yml
+
+  swiftpm:
+    name: SwiftPM at the tag
+    needs: [verify, ci]
+    runs-on: ubuntu-latest
+    container: swift:5.10-jammy
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: swift package describe
+        run: swift package describe
+      - name: A consumer resolves the tag as the version
+        if: github.ref_type == 'tag'
+        env:
+          VERSION: ${{ needs.verify.outputs.version }}
+          REPO_URL: ${{ github.server_url }}/${{ github.repository }}
+        run: |
+          mkdir -p /tmp/consumer/Sources/Consumer
+          cd /tmp/consumer
+          printf '%s\n' \
+            '// swift-tools-version:5.9' \
+            'import PackageDescription' \
+            'let package = Package(' \
+            '  name: "Consumer",' \
+            "  dependencies: [.package(url: \"$REPO_URL\", exact: \"$VERSION\")]," \
+            '  targets: [.target(name: "Consumer", dependencies: [.product(name: "VoiceMint", package: "voicemint-ios")])]' \
+            ')' > Package.swift
+          echo 'public let consumer = 1' > Sources/Consumer/Consumer.swift
+          swift package resolve
+          cat Package.resolved
+          grep -q "\"version\" : \"$VERSION\"" Package.resolved
+
+  cocoapods:
+    name: Publish to CocoaPods trunk
+    needs: [verify, swiftpm]
+    if: needs.verify.outputs.publish == 'true'
+    runs-on: macos-latest
+    timeout-minutes: 60
+    environment:
+      name: cocoapods
+      url: https://cocoapods.org/pods/VoiceMint
+    env:
+      COCOAPODS_TRUNK_TOKEN: ${{ secrets.COCOAPODS_TRUNK_TOKEN }}
+      VERSION: ${{ needs.verify.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check the trunk token
+        run: |
+          if [ -z "$COCOAPODS_TRUNK_TOKEN" ]; then
+            echo "::error::secret COCOAPODS_TRUNK_TOKEN is not set"
+            exit 1
+          fi
+          pod --version
+          pod trunk me
+      - name: pod lib lint
+        run: |
+          pod lib lint VoiceMintCore.podspec --allow-warnings
+          pod lib lint VoiceMint.podspec --allow-warnings --include-podspecs=VoiceMintCore.podspec
+      - name: Push VoiceMintCore, then VoiceMint
+        run: |
+          on_trunk() { # on_trunk <pod>: is $VERSION already published?
+            curl -fsS "https://trunk.cocoapods.org/api/v1/pods/$1" 2>/dev/null |
+              jq -e --arg v "$VERSION" 'any(.versions[]; .name == $v)' >/dev/null
+          }
+          if on_trunk VoiceMintCore; then
+            echo "VoiceMintCore $VERSION is already on trunk"
+          else
+            pod trunk push VoiceMintCore.podspec --allow-warnings --synchronous
+          fi
+          # VoiceMint depends on VoiceMintCore $VERSION, which trunk can take a
+          # few minutes to serve after the push above.
+          for attempt in 1 2 3 4 5 6; do
+            if on_trunk VoiceMint; then
+              echo "VoiceMint $VERSION is on trunk"
+              exit 0
+            fi
+            if pod trunk push VoiceMint.podspec --allow-warnings --synchronous; then exit 0; fi
+            echo "attempt $attempt failed; retrying in 2 minutes"
+            sleep 120
+            pod repo update --silent || true
+          done
+          exit 1
+
+  github-release:
+    name: GitHub Release
+    needs: [verify, cocoapods]
+    if: needs.verify.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-notes
+      - name: Create or update the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.verify.outputs.tag }}
+          PRERELEASE: ${{ needs.verify.outputs.prerelease }}
+        run: |
+          flags=()
+          if [ "$PRERELEASE" = true ]; then flags+=(--prerelease); fi
+          if gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release edit "$TAG" -R "$GITHUB_REPOSITORY" --notes-file release-notes.md
+          else
+            gh release create "$TAG" -R "$GITHUB_REPOSITORY" --verify-tag --title "$TAG" \
+              --notes-file release-notes.md "${flags[@]}"
+          fi
