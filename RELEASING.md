@@ -1,21 +1,23 @@
 # Releasing voicemint-ios
 
-The SDK ships two ways from the same tag:
+The SDK ships through **Swift Package Manager**: the git tag is the release.
+SwiftPM reads `vX.Y.Z` as version `X.Y.Z`.
 
-- **Swift Package Manager**: the git tag is the release. SwiftPM reads
-  `vX.Y.Z` as version `X.Y.Z`.
-- **CocoaPods trunk**: `VoiceMintCore` and `VoiceMint` (which depends on
-  `VoiceMintCore` at the same version). Both podspecs fetch the source at the
-  tag `v#{s.version}`.
+Nothing is pushed to **CocoaPods trunk**: trunk has been read-only since
+2 December 2026 and no longer accepts new podspecs. `VoiceMint.podspec` and
+`VoiceMintCore.podspec` stay in the repository and fetch the source at the tag
+`v#{s.version}`, so CocoaPods apps (and the React Native / Flutter plugins'
+CocoaPods fallback) install them with `:git` + `:tag`. Keep their versions in
+step and keep them passing `pod lib lint`.
 
 `.github/workflows/release.yml` runs on the tag: it checks the versions, runs
 CI (Linux + macOS, `pod lib lint`), checks the package at the tag with
 `swift package describe` and a throwaway consumer package that resolves
-`exact: "X.Y.Z"`, pushes `VoiceMintCore` then `VoiceMint` to trunk and creates
-the GitHub Release.
+`exact: "X.Y.Z"`, and creates the GitHub Release.
 
-voicemint-react-native and voicemint-flutter depend on the `VoiceMint` pod, so
-release this repository **before** them.
+voicemint-react-native and voicemint-flutter depend on this repository's tag
+(SwiftPM, or CocoaPods `:git`/`:tag`), so tag this repository **before**
+releasing them.
 
 ## Cut a release
 
@@ -35,50 +37,29 @@ release this repository **before** them.
    pod lib lint VoiceMintCore.podspec --allow-warnings
    pod lib lint VoiceMint.podspec --allow-warnings --include-podspecs=VoiceMintCore.podspec
    ```
-4. Tag the merged commit on `main` and push the tag:
+4. Tag the merged commit on `main` and push the tag (the tag is the
+   release):
 
    ```bash
    git switch main && git pull
    git tag -a vX.Y.Z -m "voicemint-ios X.Y.Z"
    git push origin vX.Y.Z
    ```
-5. Approve the `cocoapods` environment deployment if it has required
-   reviewers.
-
-Never move or delete a pushed tag: SwiftPM caches and CocoaPods specs point at
-it. Fix a bad release with the next patch version.
+Never move or delete a pushed tag: SwiftPM caches and CocoaPods `:tag`
+installs point at it. Fix a bad release with the next patch version.
 
 ### Dry run
 
 Actions → **Release** → Run workflow, leave **dry_run** ticked: CI (including
-`pod lib lint`) and `swift package describe`; nothing pushed to trunk. The
+`pod lib lint`) and `swift package describe`; no GitHub Release. The
 consumer-resolution check only runs on a tag. A manual run on a tag with
-**dry_run** unticked publishes (pods already on trunk at that version are
-skipped).
+**dry_run** unticked creates (or updates) the GitHub Release.
 
 ## One-time setup
 
-### CocoaPods trunk
-
-1. Register a trunk session for the company address (confirm the e-mail link):
-
-   ```bash
-   pod trunk register developers@alphaaiservice.com "Alpha AI Service Pvt Ltd" --description="voicemint-ios CI"
-   ```
-2. The first push of a pod name makes that session its owner. To let the
-   workflow push, copy the session token from `~/.netrc`
-   (`machine trunk.cocoapods.org … password <token>`) into the
-   `COCOAPODS_TRUNK_TOKEN` secret. Trunk tokens last about 4 months: when
-   pushes start failing with an auth error, register again and replace the
-   secret.
-3. Add other maintainers with `pod trunk add-owner VoiceMint <email>` (and
-   `VoiceMintCore`).
-
-### GitHub (repository settings)
-
-- **Environments → New environment → `cocoapods`**. Recommended: required
-  reviewers, and deployment tags limited to `v*`.
-- Environment secret `COCOAPODS_TRUNK_TOKEN` (see above).
-
 SwiftPM needs no setup; the Swift Package Index can list the package once it
 is submitted at swiftpackageindex.com/add-a-package.
+
+There is no CocoaPods trunk setup any more. If the repository still has a
+`cocoapods` environment or a `COCOAPODS_TRUNK_TOKEN` secret, they are unused
+and can be deleted (Settings → Environments).

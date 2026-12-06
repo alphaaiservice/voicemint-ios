@@ -3,7 +3,7 @@
 Let your iOS app talk to a [VoiceMint](https://voicemint.alphaaiservice.com)
 agent by voice: microphone in, the agent's voice out, live transcripts, barge-in.
 
-- Swift Package `VoiceMint` (iOS 15+), also on CocoaPods (`VoiceMint`, `VoiceMintCore`).
+- Swift Package `VoiceMint` (iOS 15+). CocoaPods only from the git tag (see [Install](#install)).
 - `URLSessionWebSocketTask`; events as closures, a delegate or an `AsyncStream`.
 - Echo cancellation from the platform: `AVAudioSession` `.playAndRecord` +
   `.voiceChat`, `AVAudioEngine` with voice processing on the input node; the
@@ -23,17 +23,28 @@ agent by voice: microphone in, the agent's voice out, live transcripts, barge-in
 Swift Package Manager (Xcode → File → Add Package Dependencies):
 
 ```
-https://github.com/alphaaiservice/voicemint-ios   from: 0.1.0
+https://github.com/alphaaiservice/voicemint-ios   from: 0.1.1
 ```
 
 ```swift
-.package(url: "https://github.com/alphaaiservice/voicemint-ios", from: "0.1.0")
+.package(url: "https://github.com/alphaaiservice/voicemint-ios", from: "0.1.1")
 // target: .product(name: "VoiceMint", package: "voicemint-ios")
 ```
 
-CocoaPods: `pod 'VoiceMint', '~> 0.1'` (once published to trunk; until then
-`pod 'VoiceMint', :git => 'https://github.com/alphaaiservice/voicemint-ios.git', :tag => 'v0.1.0'`
-plus the same for `VoiceMintCore`).
+### CocoaPods
+
+The pods are **not on CocoaPods trunk**: trunk has been read-only since
+2 December 2026 and no longer accepts new podspecs. The podspecs are kept in
+this repository, so a CocoaPods app can still install from the git tag. List
+both pods, because `VoiceMint` depends on `VoiceMintCore` and CocoaPods cannot
+look that up on trunk:
+
+```ruby
+pod 'VoiceMintCore', :git => 'https://github.com/alphaaiservice/voicemint-ios.git', :tag => 'v0.1.1'
+pod 'VoiceMint',     :git => 'https://github.com/alphaaiservice/voicemint-ios.git', :tag => 'v0.1.1'
+```
+
+Prefer Swift Package Manager where you can.
 
 ## Info.plist
 
