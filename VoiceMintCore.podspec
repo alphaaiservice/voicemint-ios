@@ -2,10 +2,13 @@ Pod::Spec.new do |s|
   s.name             = 'VoiceMintCore'
   s.version          = '0.1.0'
   s.summary          = 'VoiceMint mobile protocol: live voice codec, session state machine, PCM helpers.'
+  s.description      = 'The platform-independent part of the VoiceMint iOS SDK: the live voice protocol codec, ' \
+                       'the session state machine and PCM helpers. Most apps depend on VoiceMint, which pulls this in.'
   s.homepage         = 'https://github.com/alphaaiservice/voicemint-ios'
+  s.documentation_url = 'https://docs.voicemint.io'
   s.license          = { :type => 'MIT', :file => 'LICENSE' }
-  s.author           = { 'Alpha AI Service Pvt Ltd' => 'https://github.com/alphaaiservice' }
-  s.source           = { :git => 'https://github.com/alphaaiservice/voicemint-ios.git', :tag => s.version.to_s }
+  s.author           = { 'Alpha AI Service Pvt Ltd' => 'developers@alphaaiservice.com' }
+  s.source           = { :git => 'https://github.com/alphaaiservice/voicemint-ios.git', :tag => "v#{s.version}" }
   s.ios.deployment_target = '15.0'
   s.osx.deployment_target = '12.0'
   s.swift_versions   = ['5.9', '5.10', '6.0']
