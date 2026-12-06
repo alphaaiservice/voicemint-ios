@@ -1,6 +1,6 @@
 Pod::Spec.new do |s|
   s.name             = 'VoiceMintCore'
-  s.version          = '0.1.0'
+  s.version          = '0.1.1'
   s.summary          = 'VoiceMint mobile protocol: live voice codec, session state machine, PCM helpers.'
   s.homepage         = 'https://github.com/alphaaiservice/voicemint-ios'
   s.license          = { :type => 'MIT', :file => 'LICENSE' }
