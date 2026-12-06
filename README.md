@@ -32,7 +32,7 @@ https://github.com/alphaaiservice/voicemint-ios   from: 0.1.0
 ```
 
 CocoaPods: `pod 'VoiceMint', '~> 0.1'` (once published to trunk; until then
-`pod 'VoiceMint', :git => 'https://github.com/alphaaiservice/voicemint-ios.git', :tag => '0.1.0'`
+`pod 'VoiceMint', :git => 'https://github.com/alphaaiservice/voicemint-ios.git', :tag => 'v0.1.0'`
 plus the same for `VoiceMintCore`).
 
 ## Info.plist
