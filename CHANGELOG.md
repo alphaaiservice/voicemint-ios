@@ -3,6 +3,17 @@
 This project follows [semantic versioning](https://semver.org). While the
 major version is 0, a breaking change bumps the minor version.
 
+## Unreleased
+
+- Distribution: Swift Package Manager only. CocoaPods trunk has been
+  read-only since 2 December 2026 and no longer accepts new podspecs, so the
+  release workflow no longer pushes to trunk (no version of `VoiceMint` or
+  `VoiceMintCore` was ever published there) and the GitHub Release now only
+  waits for CI and the SwiftPM check. The podspecs stay in the repository:
+  CocoaPods apps install from the git tag,
+  `pod 'VoiceMintCore', :git => 'https://github.com/alphaaiservice/voicemint-ios.git', :tag => 'v0.1.1'`
+  and the same for `VoiceMint`. No code change.
+
 ## 0.1.1 — 2026-12-06
 
 - The default `baseURL` is now `https://api.voicemint.io`, the VoiceMint
