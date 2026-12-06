@@ -1,6 +1,6 @@
 Pod::Spec.new do |s|
   s.name             = 'VoiceMintCore'
-  s.version          = '0.1.0'
+  s.version          = '0.1.1'
   s.summary          = 'VoiceMint mobile protocol: live voice codec, session state machine, PCM helpers.'
   s.description      = 'The platform-independent part of the VoiceMint iOS SDK: the live voice protocol codec, ' \
                        'the session state machine and PCM helpers. Most apps depend on VoiceMint, which pulls this in.'

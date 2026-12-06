@@ -67,7 +67,7 @@ def voicemint_token(body: dict, user=Depends(current_user)):
     return {"ws_url": s["ws_url"], "token": s["token"]}
 ```
 
-Or plain HTTP: `POST https://voicemint-api.alphaaiservice.com/api/v1/agents/{agent_id}/live-sessions`
+Or plain HTTP: `POST https://api.voicemint.io/api/v1/agents/{agent_id}/live-sessions`
 with `Authorization: Bearer $VOICEMINT_API_KEY` (a key with `agents.write`).
 Authenticate *your* user on that endpoint: each token spends your credits.
 
@@ -127,7 +127,7 @@ Closures and delegate calls arrive on the main queue.
 
 | | |
 |---|---|
-| `init(token:agentId:baseURL:configuration:) throws` | socket `wss://…/api/v1/agents/{agentId}/live` (`baseURL` default `https://voicemint-api.alphaaiservice.com`; `http://` only for localhost) |
+| `init(token:agentId:baseURL:configuration:) throws` | socket `wss://…/api/v1/agents/{agentId}/live` (`baseURL` default `https://api.voicemint.io`; `http://` only for localhost) |
 | `fromLiveSession(token:wsURL:configuration:) throws` | use the mint response's `ws_url` |
 | `start()` | connect and talk; returns at once; once per session |
 | `stop()` | hang up (`{"type":"stop"}`); safe any time, any number of times |

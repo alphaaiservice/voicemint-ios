@@ -2,7 +2,7 @@ import Foundation
 
 /// Rule C2 (protocol/MOBILE-PROTOCOL.md): where the live socket is. Vectors in urls.json.
 public enum LiveURLs {
-    public static let defaultBaseURL = "https://voicemint-api.alphaaiservice.com"
+    public static let defaultBaseURL = "https://api.voicemint.io"
 
     private static let localHosts: Set<String> = ["localhost", "127.0.0.1", "::1", "[::1]", "10.0.2.2"]
 

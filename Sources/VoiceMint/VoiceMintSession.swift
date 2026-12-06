@@ -38,7 +38,7 @@ public enum VoiceMintConfigError: Error, Equatable {
 /// refuses it. Ask for the microphone first (`VoiceMintPermissions`). A session
 /// is used once; foreground only (v1).
 public final class VoiceMintSession {
-    public static let version = "0.1.0"
+    public static let version = "0.1.1"
 
     // Closures, on the main queue.
     public var onState: ((SessionState) -> Void)?

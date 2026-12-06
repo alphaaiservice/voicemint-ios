@@ -1,6 +1,6 @@
 Pod::Spec.new do |s|
   s.name             = 'VoiceMint'
-  s.version          = '0.1.0'
+  s.version          = '0.1.1'
   s.summary          = 'Talk to a VoiceMint agent by voice from an iOS app.'
   s.description      = 'Live voice sessions with VoiceMint agents: microphone in with Apple voice processing ' \
                        '(echo cancellation), the agent\'s voice out, live transcripts and barge-in.'
