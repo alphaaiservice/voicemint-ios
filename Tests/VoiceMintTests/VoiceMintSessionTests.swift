@@ -10,16 +10,26 @@ final class VoiceMintSessionTests: XCTestCase {
         var sent: [String] = []
         func connect(url: String, protocols: [String], listener: TransportListener) { self.listener = listener }
         func sendText(_ text: String) { sent.append(text) }
+        var closed: [Int] = []
         func sendBinary(_ data: Data) {}
-        func close(code: Int) {}
+        func close(code: Int) { closed.append(code) }
     }
 
     final class FakeAudio: AudioEngine {
+        weak var callbacks: AudioCallbacks?
+        var stops = 0
         func hasPermission() -> Bool { true }
-        func start(rateIn: Int, rateOut: Int, callbacks: AudioCallbacks) throws {}
+        func start(rateIn: Int, rateOut: Int, callbacks: AudioCallbacks) throws { self.callbacks = callbacks }
         func play(_ pcm: Data, rate: Int) {}
         func flush() {}
-        func stop() {}
+        func stop() { stops += 1 }
+    }
+
+    /// A stopped engine whose restart fails (headset unplugged, no usable route).
+    final class DeadGraph: RestartableAudioGraph {
+        struct NoRoute: Error {}
+        var isRunning: Bool { false }
+        func restart() throws { throw NoRoute() }
     }
 
     func testEventStreamFollowsTheSession() async {
@@ -46,6 +56,29 @@ final class VoiceMintSessionTests: XCTestCase {
         var late = 0
         for await _ in session.events() { late += 1 }
         XCTAssertEqual(late, 0)
+    }
+
+    /// The engine's route recovery reports a lost route as an OS interruption:
+    /// the session says stop, closes the socket and ends, so a headset change
+    /// never leaves an open, silent (billed) session.
+    func testLostAudioRouteEndsTheSession() async {
+        let socket = FakeSocket()
+        let audio = FakeAudio()
+        let session = VoiceMintSession(token: "vm_lst_x", wsURL: "wss://api.example.com/api/v1/agents/a/live",
+                                       transport: socket, audio: audio)
+        let stream = session.events()
+        session.start()
+        socket.listener?.onOpen()
+        socket.listener?.onText(#"{"type":"ready"}"#)
+        let recovery = AudioRouteRecovery(onRestarted: {}, onLost: { [weak audio] _ in audio?.callbacks?.onInterrupted() })
+        XCTAssertEqual(recovery.configurationChanged(DeadGraph()), .lost)
+
+        var events: [VoiceMintEvent] = []
+        for await e in stream { events.append(e) }
+        XCTAssertEqual(events, [.state(.connecting), .state(.listening), .state(.ended), .end(.audioInterrupted)])
+        XCTAssertEqual(socket.sent, [#"{"type":"stop"}"#])
+        XCTAssertEqual(socket.closed, [1000])
+        XCTAssertEqual(audio.stops, 1)
     }
 
     func testSecretKeyIsRefused() async {

@@ -3,16 +3,28 @@
 This project follows [semantic versioning](https://semver.org). While the
 major version is 0, a breaking change bumps the minor version.
 
-## Unreleased
+## 0.1.2 — 2026-12-22
 
+- Fix: a headset plugged in or out (wired or Bluetooth) no longer leaves a
+  silent session open. On an audio engine configuration change or an audio
+  route change that stops the engine, the SDK rewires the microphone tap for
+  the new hardware format and restarts the engine once. If that fails, the
+  route is lost and the session ends with reason `audio-interrupted` (it sends
+  `stop` and closes the socket), as for an OS interruption, so the user is not
+  billed for a session with dead audio. Agent audio queued at that moment is
+  dropped.
+- Fix: when starting the audio fails after the audio session was activated
+  (for example, voice processing or the engine refuses to start), the audio
+  session is now deactivated with `.notifyOthersOnDeactivation`, so other
+  apps' audio resumes.
 - Distribution: Swift Package Manager only. CocoaPods trunk has been
   read-only since 2 December 2026 and no longer accepts new podspecs, so the
   release workflow no longer pushes to trunk (no version of `VoiceMint` or
   `VoiceMintCore` was ever published there) and the GitHub Release now only
   waits for CI and the SwiftPM check. The podspecs stay in the repository:
   CocoaPods apps install from the git tag,
-  `pod 'VoiceMintCore', :git => 'https://github.com/alphaaiservice/voicemint-ios.git', :tag => 'v0.1.1'`
-  and the same for `VoiceMint`. No code change.
+  `pod 'VoiceMintCore', :git => 'https://github.com/alphaaiservice/voicemint-ios.git', :tag => 'v0.1.2'`
+  and the same for `VoiceMint`.
 
 ## 0.1.1 — 2026-12-06
 

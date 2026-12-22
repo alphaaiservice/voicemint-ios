@@ -12,12 +12,16 @@ import VoiceMintCore
 /// - capture converted to PCM16 mono at the protocol rate with `AVAudioConverter`,
 ///   sent in 100 ms frames;
 /// - `interruptionNotification` (phone call, Siri, another app) ends the session;
-///   a media-services reset is an audio failure.
+///   a media-services reset is an audio failure;
+/// - a hardware configuration or route change (headset plugged in or out) that
+///   stops the engine restarts it once at the new format; if that fails the
+///   route is lost and the session ends (`audio-interrupted`), so the socket is
+///   never left open with dead audio.
 final class VoiceProcessingAudioEngine: AudioEngine {
     private let lock = NSLock()
-    private var engine: AVAudioEngine?
-    private var player: AVAudioPlayerNode?
-    private var playFormat: AVAudioFormat?
+    /// Teardown and route recovery, in order, off the session's thread.
+    private let queue = DispatchQueue(label: "voicemint.audio", qos: .userInitiated)
+    private var graph: Graph?
     private weak var callbacks: AudioCallbacks?
     private var observers: [NSObjectProtocol] = []
     private var pendingBuffers = 0
@@ -35,64 +39,41 @@ final class VoiceProcessingAudioEngine: AudioEngine {
         try session.setPreferredIOBufferDuration(0.02)
         try session.setActive(true)
 
-        let engine = AVAudioEngine()
-        let input = engine.inputNode
-        try input.setVoiceProcessingEnabled(true)
-
-        let player = AVAudioPlayerNode()
-        guard let playFormat = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: Double(rateOut),
-                                             channels: 1, interleaved: false) else {
-            throw VoiceMintAudioError.unsupportedFormat
-        }
-        engine.attach(player)
-        engine.connect(player, to: engine.mainMixerNode, format: playFormat)
-
-        let inFormat = input.outputFormat(forBus: 0)
-        guard inFormat.sampleRate > 0,
-              let wireFormat = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: Double(rateIn),
-                                             channels: 1, interleaved: true),
-              let converter = AVAudioConverter(from: inFormat, to: wireFormat) else {
-            throw VoiceMintAudioError.unsupportedFormat
-        }
-        let frameBytes = rateIn / 10 * 2 // 100 ms
-        input.installTap(onBus: 0, bufferSize: AVAudioFrameCount(inFormat.sampleRate / 10), format: inFormat) {
-            [weak self] buffer, _ in
-            self?.capture(buffer, converter: converter, wireFormat: wireFormat, frameBytes: frameBytes)
-        }
-
-        engine.prepare()
+        let graph: Graph
         do {
-            try engine.start()
+            graph = try Graph(rateIn: rateIn, rateOut: rateOut) { [weak self] buffer, converter, wireFormat, frameBytes in
+                self?.capture(buffer, converter: converter, wireFormat: wireFormat, frameBytes: frameBytes)
+            }
+            try graph.start()
         } catch {
-            input.removeTap(onBus: 0)
+            // stop() has no engine to tear down yet, so give the audio back to
+            // other apps here; otherwise their playback stays paused.
+            try? session.setActive(false, options: .notifyOthersOnDeactivation)
             throw error
         }
-        player.play()
 
         lock.lock()
-        self.engine = engine
-        self.player = player
-        self.playFormat = playFormat
+        self.graph = graph
         lock.unlock()
-        observe(session)
+        observe(session, graph: graph)
     }
 
     func play(_ pcm: Data, rate: Int) {
         lock.lock()
-        guard let player, let playFormat else { lock.unlock(); return }
+        guard let graph else { lock.unlock(); return }
         let gen = generation
         pendingBuffers += 1
         lock.unlock()
         let samples = Pcm.toSamples(pcm)
         guard !samples.isEmpty,
-              let buffer = AVAudioPCMBuffer(pcmFormat: playFormat, frameCapacity: AVAudioFrameCount(samples.count)) else {
+              let buffer = AVAudioPCMBuffer(pcmFormat: graph.playFormat, frameCapacity: AVAudioFrameCount(samples.count)) else {
             finishedBuffer(gen)
             return
         }
         buffer.frameLength = AVAudioFrameCount(samples.count)
         let out = buffer.floatChannelData![0]
         for (i, s) in samples.enumerated() { out[i] = s < 0 ? Float(s) / 32768 : Float(s) / 32767 }
-        player.scheduleBuffer(buffer, completionCallbackType: .dataPlayedBack) { [weak self] _ in
+        graph.player.scheduleBuffer(buffer, completionCallbackType: .dataPlayedBack) { [weak self] _ in
             self?.finishedBuffer(gen)
         }
     }
@@ -101,7 +82,7 @@ final class VoiceProcessingAudioEngine: AudioEngine {
         lock.lock()
         generation += 1
         pendingBuffers = 0
-        let player = self.player
+        let player = graph?.player
         lock.unlock()
         player?.stop() // drops every scheduled buffer
         player?.play()
@@ -109,11 +90,8 @@ final class VoiceProcessingAudioEngine: AudioEngine {
 
     func stop() {
         lock.lock()
-        let engine = self.engine
-        let player = self.player
-        self.engine = nil
-        self.player = nil
-        playFormat = nil
+        let graph = self.graph
+        self.graph = nil
         generation += 1
         pendingBuffers = 0
         micBuffer.removeAll()
@@ -122,13 +100,12 @@ final class VoiceProcessingAudioEngine: AudioEngine {
         lock.unlock()
         observers.forEach(NotificationCenter.default.removeObserver)
         callbacks = nil
-        guard let engine else { return }
+        guard let graph else { return }
         // Off the caller's thread: removeTap/stop may wait for an in-flight tap
         // callback, which may be waiting for the session's lock (held by our caller).
-        DispatchQueue.global(qos: .userInitiated).async {
-            engine.inputNode.removeTap(onBus: 0)
-            player?.stop()
-            engine.stop()
+        // On the serial queue, so it runs after any route recovery in progress.
+        queue.async {
+            graph.shutdown()
             try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
         }
     }
@@ -172,7 +149,29 @@ final class VoiceProcessingAudioEngine: AudioEngine {
         for f in frames { callbacks?.onMicFrame(Data(f)) }
     }
 
-    private func observe(_ session: AVAudioSession) {
+    /// The engine was restarted: whatever was scheduled on the player is gone.
+    private func playbackDropped() {
+        lock.lock()
+        generation += 1
+        pendingBuffers = 0
+        lock.unlock()
+        callbacks?.onPlaybackIdle()
+    }
+
+    private func isCurrent(_ graph: Graph) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return self.graph === graph
+    }
+
+    private func recover(_ graph: Graph, with recovery: AudioRouteRecovery) {
+        queue.async { [weak self] in
+            guard let self, self.isCurrent(graph) else { return }
+            recovery.configurationChanged(graph)
+        }
+    }
+
+    private func observe(_ session: AVAudioSession, graph: Graph) {
         let center = NotificationCenter.default
         let interruption = center.addObserver(forName: AVAudioSession.interruptionNotification, object: session,
                                               queue: nil) { [weak self] note in
@@ -184,9 +183,91 @@ final class VoiceProcessingAudioEngine: AudioEngine {
                                        queue: nil) { [weak self] _ in
             self?.callbacks?.onAudioFailure(VoiceMintAudioError.mediaServicesReset)
         }
+        let recovery = AudioRouteRecovery(
+            onRestarted: { [weak self] in self?.playbackDropped() },
+            // Route lost: end the session like an OS interruption (protocol section 5).
+            onLost: { [weak self] _ in self?.callbacks?.onInterrupted() }
+        )
+        // The engine stops itself when the hardware format changes (headset in or out).
+        let configuration = center.addObserver(forName: .AVAudioEngineConfigurationChange, object: graph.engine,
+                                               queue: nil) { [weak self] _ in
+            self?.recover(graph, with: recovery)
+        }
+        // A route change can stop the engine as well; a running engine is left alone.
+        let route = center.addObserver(forName: AVAudioSession.routeChangeNotification, object: session,
+                                       queue: nil) { [weak self] _ in
+            self?.recover(graph, with: recovery)
+        }
         lock.lock()
-        observers = [interruption, reset]
+        observers = [interruption, reset, configuration, route]
         lock.unlock()
+    }
+}
+
+/// One engine with the voice-processing input tapped and a player node for the agent.
+private final class Graph: RestartableAudioGraph {
+    typealias Capture = (AVAudioPCMBuffer, AVAudioConverter, AVAudioFormat, Int) -> Void
+
+    let engine = AVAudioEngine()
+    let player = AVAudioPlayerNode()
+    let playFormat: AVAudioFormat
+    private let wireFormat: AVAudioFormat
+    private let frameBytes: Int
+    private let onCapture: Capture
+
+    init(rateIn: Int, rateOut: Int, onCapture: @escaping Capture) throws {
+        guard let playFormat = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: Double(rateOut),
+                                             channels: 1, interleaved: false),
+              let wireFormat = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: Double(rateIn),
+                                             channels: 1, interleaved: true) else {
+            throw VoiceMintAudioError.unsupportedFormat
+        }
+        self.playFormat = playFormat
+        self.wireFormat = wireFormat
+        self.frameBytes = rateIn / 10 * 2 // 100 ms
+        self.onCapture = onCapture
+        try engine.inputNode.setVoiceProcessingEnabled(true)
+        engine.attach(player)
+        engine.connect(player, to: engine.mainMixerNode, format: playFormat)
+    }
+
+    var isRunning: Bool { engine.isRunning }
+
+    /// Tap the microphone at the hardware's current format, then start.
+    func start() throws {
+        let input = engine.inputNode
+        let inFormat = input.outputFormat(forBus: 0)
+        // No input (sample rate 0) or no converter: installing the tap would raise.
+        guard inFormat.sampleRate > 0, inFormat.channelCount > 0,
+              let converter = AVAudioConverter(from: inFormat, to: wireFormat) else {
+            throw VoiceMintAudioError.unsupportedFormat
+        }
+        let wireFormat = self.wireFormat
+        let frameBytes = self.frameBytes
+        let onCapture = self.onCapture
+        input.installTap(onBus: 0, bufferSize: AVAudioFrameCount(inFormat.sampleRate / 10), format: inFormat) {
+            buffer, _ in
+            onCapture(buffer, converter, wireFormat, frameBytes)
+        }
+        engine.prepare()
+        do {
+            try engine.start()
+        } catch {
+            input.removeTap(onBus: 0)
+            throw error
+        }
+        player.play()
+    }
+
+    func restart() throws {
+        shutdown()
+        try start()
+    }
+
+    func shutdown() {
+        engine.inputNode.removeTap(onBus: 0)
+        player.stop()
+        engine.stop()
     }
 }
 
