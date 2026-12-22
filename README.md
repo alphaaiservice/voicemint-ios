@@ -1,6 +1,6 @@
 # VoiceMint iOS SDK
 
-Let your iOS app talk to a [VoiceMint](https://voicemint.alphaaiservice.com)
+Let your iOS app talk to a [VoiceMint](https://voicemint.io)
 agent by voice: microphone in, the agent's voice out, live transcripts, barge-in.
 
 - Swift Package `VoiceMint` (iOS 15+). CocoaPods only from the git tag (see [Install](#install)).
@@ -23,11 +23,11 @@ agent by voice: microphone in, the agent's voice out, live transcripts, barge-in
 Swift Package Manager (Xcode → File → Add Package Dependencies):
 
 ```
-https://github.com/alphaaiservice/voicemint-ios   from: 0.1.1
+https://github.com/alphaaiservice/voicemint-ios   from: 0.1.2
 ```
 
 ```swift
-.package(url: "https://github.com/alphaaiservice/voicemint-ios", from: "0.1.1")
+.package(url: "https://github.com/alphaaiservice/voicemint-ios", from: "0.1.2")
 // target: .product(name: "VoiceMint", package: "voicemint-ios")
 ```
 
@@ -40,8 +40,8 @@ both pods, because `VoiceMint` depends on `VoiceMintCore` and CocoaPods cannot
 look that up on trunk:
 
 ```ruby
-pod 'VoiceMintCore', :git => 'https://github.com/alphaaiservice/voicemint-ios.git', :tag => 'v0.1.1'
-pod 'VoiceMint',     :git => 'https://github.com/alphaaiservice/voicemint-ios.git', :tag => 'v0.1.1'
+pod 'VoiceMintCore', :git => 'https://github.com/alphaaiservice/voicemint-ios.git', :tag => 'v0.1.2'
+pod 'VoiceMint',     :git => 'https://github.com/alphaaiservice/voicemint-ios.git', :tag => 'v0.1.2'
 ```
 
 Prefer Swift Package Manager where you can.
